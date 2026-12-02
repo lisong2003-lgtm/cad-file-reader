@@ -157,10 +157,14 @@ def configure_pythonpath(merge_existing: bool = True,
         # 写回环境变量，否则子进程用另一版本解释器时会加载错版本 stdlib。
         pass
 
-    # 同步 sys.path：把本项目路径前插，保证本地 vendor 优先。
-    for entry in pythonpath_entries(skill_root, vendor_dir):
-        if entry not in sys.path:
-            sys.path.insert(0, entry)
+    # 同步 sys.path：技能根前插，vendor 后插。
+    # vendor 只补缺口，不遮蔽当前解释器 site-packages 中已可用的依赖；
+    # 否则旧平台/旧 Python 版本的 vendored numpy 会破坏 runtime numpy。
+    if str(Path(skill_root).resolve()) not in sys.path:
+        sys.path.insert(0, str(Path(skill_root).resolve()))
+    vendor_path = str(Path(vendor_dir).resolve())
+    if vendor_path not in sys.path:
+        sys.path.append(vendor_path)
 
     current_env = os.environ.get("PYTHONPATH", "")
     if current_env:
@@ -178,12 +182,15 @@ def build_guidance(vendor_dir: Path | None = None) -> str:
         f"  期望目录：{target_dir!s}",
         f"  需要包含：{', '.join(REQUIRED_VENDOR_PACKAGES)}",
         "",
-        "修复方式（选择其一）：",
-        "  1) 运行安装器：scripts/setup.sh（macOS/Linux）或 scripts/setup_windows.ps1（Windows，如提供）",
-        "  2) 已联网环境：执行 scripts/install_vendor.sh 自动补齐",
-        "  3) 手动离线：把 ezdwg / ezdxf / fontTools（含 dist-info）解压到 vendor/ 目录",
+        "自动补齐（默认开启）：直接重新运行本条命令即可，首次会联网安装到 vendor/；",
+        "  想关掉自动安装：set CAD_AUTO_SETUP=0（macOS/Linux 用 export CAD_AUTO_SETUP=0）",
         "",
-        "补齐后重新运行本脚本即可。",
+        "手动补齐（离线或自动安装失败时）：",
+        "  macOS/Linux: scripts/install_vendor.sh",
+        "  Windows    : scripts\\install_vendor.cmd",
+        "  一键安装器 : scripts/setup.sh（macOS/Linux）/ scripts\\setup.cmd（Windows）",
+        "",
+        "补齐后用 deps_check 确认，再重新运行本脚本。",
     ]
     return "\n".join(setup_help)
 

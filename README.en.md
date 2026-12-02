@@ -24,7 +24,7 @@ python3 scripts/cad_scan.py drawing.dwg --format json -o drawing.scan
 - All platform packages serve the same canonical logic; platform copies never change the canonical code.
 
 ## Dependencies
-Python 3; supported DWG parsing uses public PyPI packages (ezdwg/ezdxf/fonttools/pyparsing/numpy) that `scripts/ensure_runtime.sh` installs on first run (SHA-256 verified when fetched via GitHub Release). PDF paths use local OCR/vector extraction. `bash scripts/deps_check.sh --minimal` shows what is missing.
+Python 3; supported DWG parsing uses public PyPI packages (ezdwg/ezdxf/fonttools/pyparsing/numpy) that are installed automatically on first run (SHA-256 verified when fetched via GitHub Release); set `CAD_AUTO_SETUP=0` to disable. Manual install: `python3 scripts/run_cad.py install_vendor`, or `scripts\install_vendor.cmd` on Windows. PDF paths use local OCR/vector extraction. `python3 scripts/run_cad.py deps_check --minimal` shows what is missing.
 
 ## Privacy
 Local by default. Drawing bytes are not sent to cloud models, online OCR/conversion, or third parties without your explicit scope, byte count, and consent.

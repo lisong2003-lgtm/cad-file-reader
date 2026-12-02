@@ -1,6 +1,6 @@
 # 技能路由索引
 
-版本：0.41.1
+版本：以 `manifest.json` 为准（本文不再单独维护版本号，避免与主版本漂移）
 
 ## 默认入口
 
@@ -30,6 +30,17 @@
 | 长度/面积/体积测量候选、比例单位校验、计算式与证据 | `packs/measurement-candidates/SKILL.md` | `scripts/cad_measure.sh` |
 | 图层/块语义、块实例关联、低内存上限控制 | `SKILL.md` | `scripts/cad_semantics.sh` |
 | 图纸变化对比、图层/块/文字/几何增删与移动 | `SKILL.md` | `scripts/cad_compare.sh` |
+| 按图签切分图幅、每张图的图号/图名/实体数/范围/幅面、两份文件图号集合比对（找缺图） | `SKILL.md` | `scripts/cad_sheet_frame.sh` |
+| 图纸卫生体检、外项目残留簇审计、乱码文字分档、脏块名告警、编号唯一化、干净 DXF 副本与剔除台账 | `SKILL.md` | `scripts/cad_hygiene.sh` |
+| PDF 出图版页清单：每页幅面/文字层状态/图号与图名候选，可与 DWG 图幅集合按分册比对找缺图 | `SKILL.md` | `scripts/cad_pdf_pages.sh` |
+| 间距候选：同类设备编号点间距与跳格、设备到围墙/红线/道路边线的最近距离（点距不等于净距，边界残缺时报警） | `SKILL.md` | `scripts/cad_clearance.sh` |
+| 土方数据盘点：方格网（与轴网区分）、等高线（Z 高程通道 + 平面表达通道，反算等高距）、断面、标高格点识别，给「读到什么 / 缺什么 / 这批数字可不可信」（不判算法、不出量）；**断面成果表**（桩号 / 填挖高度 / 填方面积 / 挖方面积）成 CSV，与图签自述断面数对账 | `SKILL.md` | `scripts/cad_earthwork.sh` |
+| 交图清单：一次跑完测绘 / 坐标表 / 高程 / 土方，合成「能交什么（带可信度）｜要留意｜缺什么｜分项报告」 | `SKILL.md` | `scripts/cad_digest.sh` |
+| 楼层表提取：从结构图「层高表」抄层号 / 结构标高 / 建筑标高 / 层高；层号字体乱码时按可读层号锚点推序并标 `name_source`，层高与标高差不符合的行单独列出。只抄不验算 | `SKILL.md` | `scripts/cad_floor_table.sh` |
+| 施工段划分依据盘点：后浇带 / 伸缩缝 / 沉降缝 / 施工缝 / 加强带在哪、几条、多长、间距多少，按方向归并成平行带；可叠楼层依据。只报位置不判该分几段；机电同名层排除、填充层去重、多平面混排只报数量 | `SKILL.md` | `scripts/cad_construction_joint.sh` |
+| 测绘要素识读：坐标标注配对、X/Y 轴习惯（测量 X=北/Y=东 与 CAD 相反）、坐标系、控制点/水准点/桩号、坐标标注可用性（范围包含比） | `SKILL.md` | `scripts/cad_survey.sh` |
+| 坐标提取：把总平图/坐标图的点位与标注提成坐标表（点号、图面坐标、北坐标、东坐标、高程），判图属于「坐标图直接取」还是「施工图须换算」，多份平面按组归属 | `CAPABILITIES.md` | `scripts/cad_coords.sh` |
+| 高程通道体检：Z 定性（terrain/scattered/symbol-layered/flat）、单位判定、高斯投影带号与中央子午线推算、高程基准线索（土方与测绘的前置） | `SKILL.md` | `scripts/cad_elevation.sh` |
 | 本机真实 DWG 回归（电气/消防/弱点/智能化/结构/总图场地/给排水暖通/精装修/人防/幕墙/预制装配）、真图清单脱敏复核 | `SKILL.md` | `scripts/run_real_dwg_regression.sh` |
 | PDF 图纸识图候选（本机分流 + 本地 OCR，pdf_vector/raster/hybrid，两级缓存） | `SKILL.md` | `scripts/cad_pdf_ocr.sh` |
 | 矢量 PDF 原生文字坐标候选（x/y/width/height/font/page，PDF 点单位，不参与测量） | `scripts/cad_pdf_vec.sh` | `scripts/cad_pdf_vec.py` |
@@ -37,6 +48,7 @@
 | 桩基/基坑/边坡识图、桩位/支护/锚索/挡墙/护坡/监测候选、桩号/标高证据 | `packs/pile-foundation-slope/SKILL.md` | `scripts/cad_pile_foundation_slope.sh` |
 | 门窗/楼梯/保温/防水识图、门/窗编号/楼梯扶手表/保温层/防水层候选、标高/编号证据 | `packs/doors-windows-stairs-insulation-waterproof/SKILL.md` | `scripts/cad_doors_windows_stairs_insulation_waterproof.sh` |
 | 防火/无障碍/绿建节能识图、防火分区/疏散路线/防火门卷帘/无障碍坡道/绿建/海绵/光伏候选、编号/标高证据 | `packs/fire-prevention-accessibility-green-energy/SKILL.md` | `scripts/cad_fire_prevention_accessibility_green_energy.sh` |
+| 新能源场站（储能/光伏/风电）识图、电池舱/PCS/箱变/分接箱/预制舱/电缆沟/防火墙/场平/道路候选、光伏组件/组串/逆变器/汇流箱/支架/方阵候选、风机/塔筒/叶片/机舱/风机基础/集电线路候选、能源类型判定（不写死储能）、容量台账（项目/单机/逆变器/组件功率/组件数量）、容量自洽校验（总容量÷单元容量反推台数）、编号唯一化、一拖多按配比、图纸清单与双版比对、指标表与技术参数候选 | `packs/new-energy-site/SKILL.md` | `scripts/cad_new_energy_site.sh` |
 | 发布前预检（全量自测 → 契约校验 → 脱敏扫描 → 可选真图回归） | `scripts/run_preflight.sh` | 入口脚本 |
 | 统一自测/回归闭环（doctor + 全量 unittest + schema/cad_validate + 样例/坏文件 + 可选真图回归，三合一报告） | `scripts/self_test.sh` | 入口脚本 |
 | 五件套联动 qto-project/v1：项目主键/目录/占位/校验 | `docs/qto-linkage.md` | `scripts/qto_validate.sh` |
@@ -47,6 +59,33 @@
 | lis-skill-bus 安装、push/pull、路径优先级、核心 section | `docs/bus-integration.md` | `scripts/cad_statesync.sh` |
 | 批量识图台账、断点续跑、逐图失败记录 | `docs/batch-workbook.md` | `scripts/cad_batch.sh` |
 | 跨图聚合、图纸关系、轴网核对、钢筋牌号 | `packs/cross-drawing-aggregation/SKILL.md` | `scripts/project_aggregate.py`、`scripts/drawing_relation.py`、`scripts/rebar_grade.py` |
+
+## 测绘 / 土方：四个入口的执行顺序
+
+四个入口（`cad_elevation` / `cad_survey` / `cad_coords` / `cad_earthwork`）吃的是**同一份 detail JSON**，
+不要扫四遍。开关取并集，一条 `cad_scan` 全打开：
+
+```bash
+cad_scan 图.dwg --with-mtext --with-insert --with-points \
+  --with-geom --with-geom-layer --with-z --detail-json 图_detail.json
+```
+
+然后按这个顺序跑——**前两步是前置判定，不能跳**：
+
+| # | 入口 | 判什么 | 失败/读不到时怎么办 |
+|---|---|---|---|
+| 1 | `cad_elevation` | Z 能不能当地形、单位是米还是毫米、哪套高斯投影带 | 判成 `flat` / `symbol-layered` → 这图没有可用 Z，后面土方只报「图上没有」，不要硬撑 |
+| 2 | `cad_survey` | X 是北还是东、坐标系声明、控制点/水准点 | 位数判据失效（地方独立坐标系）→ 交给 `cad_coords` 按空间簇+拟合，残差如实报 |
+| 3 | `cad_coords` | 把点提成表（点号 / 图面坐标 / 北坐标 / 东坐标 / 高程） | 必须先有第 2 步的轴向结论，否则北东对调——实测会把整个场地错 2927 公里 |
+| 4 | `cad_earthwork` | 方格网 / 等高线 / 断面 / 高程点在哪、多少、可不可信 | 只陈述数据缺口，不给「够不够算」的结论 |
+
+**为什么是这个顺序**（不是随便排的，各自 docstring 里有依赖声明）：
+
+- `cad_elevation` 自称「土方与测绘的前置判定」，`cad_survey` 自称「第一件事是判 X 是北还是东」——两个都是前置。
+- `cad_coords` 明说「前面 `cad_survey` 只判了…没出表，这一步补上」，即 **3 依赖 2**。
+- `cad_earthwork` 认的是「图上有没有带 Z 的几何」，即 **4 依赖 1**。
+
+只想一次出齐，用 `cad_digest`（一次跑完测绘 / 坐标表 / 高程 / 土方，合成「能交什么｜要留意｜缺什么｜分项报告」），它内部同样按这个顺序。
 
 ## 资源
 
@@ -70,6 +109,6 @@
 - `schemas/candidate-v0.schema.json`：统一候选 JSON Schema；识图与测量输出先经 `scripts/cad_validate.sh` 校验。
 - `schemas/qto-project-v1.schema.json`：五件套联动契约 schema；项目目录校验经 `scripts/qto_validate.sh`。
 - `rules/standards.json`：规范/图集元数据、版本状态和资料入口；不保存全文。
-- `scripts/tests/`：识图行为回归；改动提取或报告逻辑后运行相关测试。
+- `scripts/tests/`：完整包内的识图行为回归（unittest discover）。**轻量发布包不随附此目录**（SkillHub 文件数上限），缺失时 `self_test` 跳过不判失败；轻量包里改跑 `tools/test_*.py` 专项回归。
 
 > 结构混凝土/钢筋算量、梁板柱墙算量流水线已迁到 tujian-suanliang。本技能不再路由 quantity-pipeline。
