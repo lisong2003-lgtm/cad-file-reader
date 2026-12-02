@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.54.5（2026-12-02）— 平台同步发布 vendor 兼容修复
+## 0.54.6（2026-12-02）— 平台同步发布 vendor 兼容修复
+
+- 0.54.5 已被 SkillHub 版本占用，本版仅改版本号与发布说明；代码与 0.54.5 相同。
 
 - 代码口径与 0.54.4 相同：`pyboot` 与 `cad_scan` 将 `vendor/` 追加到 `sys.path` 尾部，
   避免当前 Python 运行时 site-packages 被遮蔽。
