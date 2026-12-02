@@ -31,6 +31,7 @@
 | 交图清单 | `cad_digest.sh <图纸_detail.json> --out-dir <目录> [--dwg 原图] [--project 关键词]` 一次跑完测绘/坐标表/高程/土方（命中能源词才跑新能源，给原图才做脏数据体检），合成一页「能交什么（带可信度四档：可直接交 / 需抽核 / 仅参考 / 未验证）｜读到了但要留意｜缺什么｜分项报告路径」 | 只汇总不重算，任何一域失败都写进「没跑成的域」；**可信度看覆盖率**：坐标 <60% 判「仅参考」、<90% 判「需抽核」；高程点不成地形（`kind≠terrain-points`）一律不进「能交什么」；不做几何推断，也不替人下结论（桩号重复只报「图上没把断面挂到路上」） |
 | PDF 识图 | 本机 `pdf-inspector` 分流（vector/raster/hybrid）→ 原生文字或本地 OCR 线性候选；`cad_pdf_vec.sh` 坐标复核 | 识别/OCRead 结果全部进 review；单位 PDF 点，不参与测量 |
 | PDF 出图版 | `cad_pdf_pages.sh` 每页幅面/文字层状态/图号与图名，与 DWG 图幅集合按分册比对找缺图；`--render` 出 PNG | 图面转曲时只提图签栏；DWG 侧无图号时判「比对不成立」，不给谁新谁旧的结论 |
+| 工业 P&ID 供数 | 图层与块名语义、位号文字（tag）、块插入点/几何端点按 `cad-contract/v1` 交给 `industrial-drawing-reader`；`cad_statesync push --specialty industrial` 发布契约供 bus 复用 | **本技能不认 P&ID 符号、不做管线拓扑**；阀门/仪表判定与连接关系以 P&ID 技能的 `review_required` 为准；同一张图只解析一次 |
 | 统一契约 | `contract=cad-file-reader/v0`；候选分高置信（`confirmed_evidence`）、推断（`inferred_candidate`）与需复核（`review_required`）三档（阈值见 SKILL.md），可 `cad_validate.sh` 校验 | 候选固定 `final_quantity=false`；不含最终量/造价 |
 
 ## 专业识图包（19 个）

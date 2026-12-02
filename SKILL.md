@@ -2,14 +2,14 @@
 name: cad-file-reader
 slug: cad-file-reader
 displayName: CAD 图纸识图与证据提取
-version: 0.54.6
+version: 0.54.7
 license: CC-BY-NC-SA-4.0
 author: lis
 i18n: true
 locale: zh-CN
 locales: [zh-CN, en-US]
-description: "CAD/DWG/DXF/PDF 图纸证据提取；只识图不算量。触发词：识图、土方、DWG。"
-summary: "CAD/DWG/DXF/PDF 图纸识图与证据提取：图上有什么、在哪、可不可信；只识图不算量。新增覆盖土方/测绘/新能源/楼层表/施工段/图纸卫生/炸块供数。触发词：识图、图纸识读、算量前识图、土方、测绘、DWG。"
+description: "CAD/DWG/DXF/PDF 图纸证据提取；只识图不算量，为算量/土方算量/测绘/P&ID 供数。触发词：识图、土方、土方算量、DWG、P&ID、管道仪表图。"
+summary: "CAD/DWG/DXF/PDF 图纸识图与证据提取：图上有什么、在哪、可不可信；只识图不算量。新增覆盖土方/测绘/新能源/楼层表/施工段/图纸卫生/炸块/工业 P&ID 供数。触发词：识图、图纸识读、算量前识图、土方、土方算量、测绘、P&ID、管道仪表图、DWG。"
 ---
 
 # CAD 图纸识图与证据提取（cad-file-reader）
@@ -23,6 +23,8 @@ summary: "CAD/DWG/DXF/PDF 图纸识图与证据提取：图上有什么、在哪
 | 下游 | 拿走的图纸数据 |
 |---|---|
 | **算量**（土建/装饰/安装/钢结构/市政/园林） | 构件几何与图层语义、图框归属、坐标表、断面成果表、块引用清单 |
+| **土方算量**（方格网/等高线/断面/高程点云） | 高程点三通道（`POINT.z`／符号块插入点 z／符号块+注记）、等高线与等高距、方格网交点标高、断面桩号与填挖面积行、坐标表与高程基准线索（`cad_elevation` → `cad_survey` → `cad_coords` → `cad_earthwork`）；**只供数据不判算法、不出土方量** |
+| **工业 P&ID 识图**（`industrial-drawing-reader`） | 图层与块名语义、位号文字（tag）、块插入点与几何端点/线段，按 `cad-contract/v1` 交给 P&ID 规则；由它出阀门/仪表符号与管线拓扑，本技能不认 P&ID 符号 |
 | **绘制平面布置图** | 场地红线与建筑轮廓、道路/挡墙/构筑物位置、塔吊与设备位置、坐标系与比例尺、朝向 |
 | **炸块**（`cad-block-explode`） | 块定义与嵌套层级、块引用（`source` 区分定义/顶层引用/嵌套）、插入点/比例/旋转、`dynamic_of` 原名 |
 | **工期计划** | **楼层表**（层号/结构标高/建筑标高/层高，抄自结构图「层高表」）、**施工段划分依据**（后浇带/伸缩缝/沉降缝/施工缝的位置与条数）、构件类型分布、图纸目录与图号 |
@@ -54,6 +56,8 @@ GitHub 与本地的完整包已预生成这些 `.cmd`。详见 `docs/windows-qui
 |---|---|
 | 炸块 | `cad_scan 图.dxf --with-geom --with-block-expand --detail-json d.json` |
 | 算量 | `cad_scan 图 --with-geom --with-geom-layer --with-z --with-points --with-insert` |
+| 土方算量 | `cad_elevation` → `cad_survey` → `cad_coords` → `cad_earthwork`（前两步是前置判定，四类地形数据是否成立由它判） |
+| 工业 P&ID 识图 | `cad_scan 图 --with-geom --with-geom-layer --with-insert --format json -o out/scan --detail-json out/detail.json` → `cad_statesync push … --specialty industrial` → `lis-skill-bus/integration/industrial_bus_run.sh` |
 | 绘制平面布置图 | `cad_site_geometry` + `cad_coords` + `cad_survey` |
 | 工期计划 | `cad_floor_table`（楼层表）+ `cad_construction_joint`（施工段依据）+ `cad_sheet_frame` |
 
@@ -62,7 +66,7 @@ GitHub 与本地的完整包已预生成这些 `.cmd`。详见 `docs/windows-qui
 - **`source` 三态必须分开**：`*_definition` 是块定义（无插入点）、`*_top_insert` 才是可操作实例、`*_nested_insert` 需先炸父块。混用会把上千个定义当实例。
 
 ## 识图契约红线（硬规则，禁止绕行）
-- **所有下游 skill 不得单独识别 DWG/DXF/PDF**：算量、平面布置、炸块、工期计划都必须由 `cad-file-reader` 解析一次，产出统一契约后共享复用（同一张图只解析一次）。
+- **所有下游 skill 不得单独识别 DWG/DXF/PDF**：算量、土方算量、平面布置、炸块、工期计划、工业 P&ID 都必须由 `cad-file-reader` 解析一次，产出统一契约后共享复用（同一张图只解析一次）。
 - **禁止算量技能自行 `import ezdwg/read_cad`、自带或重新下载 cad-file-reader 来解图**；底座缺失时如实标 `unavailable`，不得降级成“自己解图”。
 - 用户要算量 = 必须先走 `cad-file-reader → 契约 → 算量`；计算入口默认拒绝直接 DWG，开发/回归调试才能用显式 `CAD_ALLOW_DIRECT=1` 逃生。
 - `lis-skill-bus` 是连接 cad-file-reader 契约与各算量技能的唯一定接线；算量结果必须带契约来源（图号/坐标证据）。
@@ -73,12 +77,15 @@ GitHub 与本地的完整包已预生成这些 `.cmd`。详见 `docs/windows-qui
 > **融合入口**：本技能可单独使用；若手上是一整套图纸、要跨专业出一张总表，用 `cad-suite` 一个入口即可跑完发现→识图→关系→聚合→跨专业对照→算量→出表，不必逐个调用。口径与红线在 cad-suite 里是同一份。
 
 本技能产出**识图事实与证据**（图层、文字、块、几何、图框、坐标、高程、坐标表、断面成果表），
-供下游算量、平面布置、炸块、工期计划各自取用。它可以给出长度、面积、体积的**识图候选值**
+供下游算量、土方算量、测绘、平面布置、炸块、工期计划、工业 P&ID 各自取用。它可以给出长度、面积、体积的**识图候选值**
 和复核边界，但不把候选值冒充最终工程量、清单量、材料量、造价或结算量；
 也不替下游决定用哪种算法、排什么工序、画什么方案。
 
 **判断留在下游**：`tujian-suanliang` 管结构混凝土/钢筋，装饰、安装、钢结构、市政、园林各有专项 skill；
-布置图、炸块、工期计划由对应 skill 消费本技能的数据。本技能只保证「读得对、找得到、说得清哪条证据支持哪个值」。
+**土方算量**（方格网/等高线/断面/高程点云选哪种、怎么算、挖填平衡）同样在下游，本技能只出高程点、等高线、
+方格网交点标高、断面填挖面积行与坐标/高程基准线索，出土方量这件事不在本技能；
+布置图、炸块、工期计划由对应 skill 消费本技能的数据；**工业 P&ID** 由 `industrial-drawing-reader`
+消费 `cad-contract/v1` 后再认阀门/仪表符号与管线拓扑。本技能只保证「读得对、找得到、说得清哪条证据支持哪个值」。
 
 ## 详细说明（按需读取，只搬未删）
 
