@@ -33,6 +33,14 @@ import re
 import sys
 from pathlib import Path
 
+try:  # 脚本目录不在 sys.path 时（被当独立引导模块导入）退化为直接写 stderr
+    from cad_common import swallow  # noqa: F401
+except ImportError:  # pragma: no cover
+    def swallow(where, exc):  # type: ignore[misc]
+        import sys as _sys
+        _sys.stderr.write(f"[降级] {where}：{type(exc).__name__}\n")
+
+
 SKILL_DIR = Path(__file__).resolve().parent.parent
 VENDOR = SKILL_DIR / "vendor"
 for p in (str(VENDOR), str(SKILL_DIR / "scripts")):
@@ -50,12 +58,17 @@ def _pdf_paths() -> list[str]:
 
     pymupdf 本体几十兆，不进 vendor（技能包已经背着 ezdwg/numpy）。改为按序探测
     本机几处常见安装位置，允许用户用环境变量 CAD_PDF_LIB 指过去。
+
+    **不接受 /tmp 下的任何目录**（曾把 `/tmp/pdflib` 列在这里）。这里的每个路径都会被
+    追加进 `sys.path`，随后 `import pymupdf` 就等于执行该目录下的 `pymupdf.py`——而 /tmp
+    是全局可写，任何本地进程都能预置一个同名模块，用户下次跑 PDF 识图时就被执行了。
+    只允许三类来源：用户显式指定的 `CAD_PDF_LIB`、技能自带的 `vendor/`、用户私有缓存
+    `~/.cache/cad-pdf-lib`（前者显式、后两者在用户 home 下）。
     """
     import os
     cands = [os.environ.get("CAD_PDF_LIB") or "",
              str(VENDOR),
-             str(Path.home() / ".cache" / "cad-pdf-lib"),
-             "/tmp/pdflib"]
+             str(Path.home() / ".cache" / "cad-pdf-lib")]
     return [c for c in cands if c and Path(c).is_dir()]
 
 
@@ -176,8 +189,8 @@ def scan_pdf(path: Path, backend, kind: str, dpi: int, render: bool, out_dir: Pa
         pages.append(row)
     try:
         doc.close()
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+        swallow("scan_pdf", exc)
     return {"pdf": str(path), "pages": pages}
 
 

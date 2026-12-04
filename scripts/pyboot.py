@@ -34,6 +34,13 @@ import shutil
 import sys
 from pathlib import Path
 
+try:  # 脚本目录不在 sys.path 时（被当独立引导模块导入）退化为直接写 stderr
+    from cad_common import swallow  # noqa: F401
+except ImportError:  # pragma: no cover
+    def swallow(where, exc):  # type: ignore[misc]
+        import sys as _sys
+        _sys.stderr.write(f"[降级] {where}：{type(exc).__name__}\n")
+
 # 本脚本位于 scripts/ 下，技能根 = 脚本所在目录的上一级。
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 VENDOR_DIR = SKILL_ROOT / "vendor"
@@ -62,8 +69,8 @@ def ensure_utf8_io() -> None:
         if callable(_reconf):
             try:
                 _reconf(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+                swallow("ensure_utf8_io", exc)
 
 
 def skill_version() -> str:
@@ -157,14 +164,10 @@ def configure_pythonpath(merge_existing: bool = True,
         # 写回环境变量，否则子进程用另一版本解释器时会加载错版本 stdlib。
         pass
 
-    # 同步 sys.path：技能根前插，vendor 后插。
-    # vendor 只补缺口，不遮蔽当前解释器 site-packages 中已可用的依赖；
-    # 否则旧平台/旧 Python 版本的 vendored numpy 会破坏 runtime numpy。
-    if str(Path(skill_root).resolve()) not in sys.path:
-        sys.path.insert(0, str(Path(skill_root).resolve()))
-    vendor_path = str(Path(vendor_dir).resolve())
-    if vendor_path not in sys.path:
-        sys.path.append(vendor_path)
+    # 同步 sys.path：把本项目路径前插，保证本地 vendor 优先。
+    for entry in pythonpath_entries(skill_root, vendor_dir):
+        if entry not in sys.path:
+            sys.path.insert(0, entry)
 
     current_env = os.environ.get("PYTHONPATH", "")
     if current_env:

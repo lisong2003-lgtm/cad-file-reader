@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -37,8 +38,14 @@ import zipfile
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = Path("/tmp/cad-file-reader-lite")
-DEFAULT_ZIP = Path("/tmp/cad-file-reader-skillhub.zip")
+# 打包产物落用户缓存目录，不用 /tmp：固定 /tmp 路径可预测，别人能预先放同名 zip。
+if sys.platform == "darwin":
+    _CACHE_HOME = Path.home() / "Library" / "Caches"
+else:
+    _CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+_PACK_HOME = _CACHE_HOME / "cad-file-reader" / "pack"
+DEFAULT_OUT = _PACK_HOME / "cad-file-reader-lite"
+DEFAULT_ZIP = _PACK_HOME / "cad-file-reader-skillhub.zip"
 MAX_ENTRIES = 200
 
 # Windows 启动器：**轻量包一个都不放**。
@@ -55,7 +62,11 @@ KEEP_SH = {"install_vendor", "ensure_runtime", "setup_linux", "run_preflight"}
 
 EXCLUDE_SUFFIX = {".ps1", ".pyc", ".zip", ".dxf", ".allow", ".bak", ".bat"}
 EXCLUDE_DIRS = {
-    "vendor", "work", ".git", "__pycache__", "outputs", "tests", "node_modules", ".github",
+    "vendor", ".git", "__pycache__", "outputs", "tests", "node_modules", ".github",
+    "work",  # 本地备份目录（6 个 backup-* 子目录，含旧版脚本），不进包
+    # 本地跑测试留下的缓存：曾把 scripts/.pytest_cache/CACHEDIR.TAG 打进包，
+    # SkillHub 直接 400「不允许的文件类型」。测试产物一律不进包。
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".local", ".idea", ".vscode",
 }
 
 # 文档里的 shell 入口 -> 跨平台 Python 入口（.sh 不进轻量包，必须改写）
@@ -64,11 +75,9 @@ SH_REF_RE = re.compile(r"(?:bash\s+)?scripts/([A-Za-z0-9_]+)\.sh")
 
 def wanted(rel: Path) -> bool:
     """轻量包是否收录该文件（rel 为相对技能根的路径）。"""
-    if any(part in EXCLUDE_DIRS for part in rel.parts) or ".pytest_cache" in rel.parts:
+    if any(part in EXCLUDE_DIRS for part in rel.parts):
         return False
     if ".bak" in rel.name or ".before" in rel.name:
-        return False
-    if rel.name.startswith("cad-self-test-report."):
         return False
     if rel.name.startswith("test_") and rel.parent.name == "scripts":
         return False
@@ -127,12 +136,14 @@ def build(out: Path, make_zip: bool, check_only: bool) -> int:
           f"{len(data['scripts']) if mp.is_file() else 0} 项")
 
     if make_zip:
+        # 缓存目录被清过 / 首次运行 / CI 干净环境时父目录不存在，
+        # 直接 open 会 FileNotFoundError，报错还指向 zip 路径，看着像包坏了。
+        DEFAULT_ZIP.parent.mkdir(parents=True, exist_ok=True)
         if DEFAULT_ZIP.exists():
             DEFAULT_ZIP.unlink()
-        staged = sorted(p for p in out.rglob("*") if p.is_file())
         with zipfile.ZipFile(DEFAULT_ZIP, "w", zipfile.ZIP_DEFLATED) as z:
-            for src in staged:
-                z.write(src, src.relative_to(out).as_posix())
+            for src in files:
+                z.write(src, src.relative_to(SKILL_DIR).as_posix())
         with zipfile.ZipFile(DEFAULT_ZIP) as z:
             n = len(z.namelist())
         print(f"  zip 条目 {n} 个 -> {DEFAULT_ZIP}")

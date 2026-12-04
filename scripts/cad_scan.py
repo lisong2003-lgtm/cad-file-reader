@@ -46,6 +46,16 @@ from cad_scan_cache import (
 
 from cad_preflight import preflight_file
 
+try:  # 脚本目录不在 sys.path 时（被当独立引导模块导入）退化为直接写 stderr
+    from cad_common import polyline_area, swallow, swallowed_report  # noqa: F401
+except ImportError:  # pragma: no cover
+    polyline_area = None
+
+    def swallow(where, exc):  # type: ignore[misc]
+        import sys as _sys
+        _sys.stderr.write(f"[降级] {where}：{type(exc).__name__}\n")
+
+
 def _resolve_vendor() -> Path:
     """vendor 定位：环境变量 → 技能自身 vendor → 其他 Agent 技能目录（跨 Agent 复用）。"""
     env = os.environ.get("CAD_SKILL_VENDOR")
@@ -65,10 +75,8 @@ def _resolve_vendor() -> Path:
 
 
 VENDOR = _resolve_vendor()
-if VENDOR.is_dir() and str(VENDOR.resolve()) not in sys.path:
-    # runtime/site-packages 优先，vendor 只补 ezdxf/ezdwg 等缺口；
-    # 避免错误 ABI 的 vendored numpy 遮蔽可用 numpy。
-    sys.path.append(str(VENDOR.resolve()))
+if VENDOR.is_dir():
+    sys.path.insert(0, str(VENDOR))
 
 
 def ensure_runtime() -> None:
@@ -79,8 +87,8 @@ def ensure_runtime() -> None:
         sys.path.insert(0, str(VENDOR)) if str(VENDOR) not in sys.path else None
         import ezdwg  # noqa: F401
         return
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+        swallow("ensure_runtime", exc)
     import glob
     cands = [str(Path.home() / ".cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3")]
     cands += sorted(glob.glob(str(Path.home() / ".cache/codex-runtimes/*/dependencies/python/bin/python3")))
@@ -243,8 +251,8 @@ def _worker(name: str, path: str) -> int:
 
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+        swallow("_worker", exc)
 
     def safe(v):
         if isinstance(v, str):
@@ -274,13 +282,13 @@ def _worker(name: str, path: str) -> int:
                 for ent_handle, layer_handle in ent_layers:
                     name_text = str(layer_names.get(layer_handle, "") or "").strip()
                     layer_by_handle[ent_handle] = name_text if name_text else handle_layer_label(layer_handle)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+            swallow("safe", exc)
     if name not in ("layers", "blocks") and rows and not layer_names_ok:
         try:
             sys.stdout.write(json.dumps({"__note__": "图层名解码失败（图层表可读但名称为空），已用句柄标识图层（#xxxx）；语义图层名不可得，分类请依赖文字/几何"}) + "\n")
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+            swallow("safe", exc)
     if name == "placements":
         for row in rows:
             if not isinstance(row, (tuple, list)) or len(row) < 3:
@@ -524,8 +532,8 @@ def _f(row, idx, comp):
         v = row[idx]
         if isinstance(v, (tuple, list)) and len(v) > comp:
             return float(v[comp])
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+        swallow("_f", exc)
     return None
 
 
@@ -1315,6 +1323,58 @@ def dxf_geometry_segments(path, budget, log, include_layers=False, roi=None, max
     return (segs, seg_layers, notes) if include_layers else (segs, notes)
 
 
+def dxf_closed_areas(path, budget: float = 60.0, log=None, max_rows: int = 5000):
+    """取 DXF 里闭合多段线的面积（图纸单位²），供 --with-area 使用。
+
+    只读顶点与 bulge，不改原图、也不参与几何线段生成：闭合边是否补齐是另一条
+    已知缺陷（test_cad_scan_e2e 里 expectedFailure 那条），这里不顺手改口径，
+    否则所有下游的线段数与长度会在同一次改动里一起变。
+    """
+    log = log or (lambda _msg: None)
+    rows: list[dict] = []
+    notes: list[str] = []
+    try:
+        import ezdxf
+    except Exception as exc:  # noqa: BLE001 - 缺依赖是环境问题，如实说明
+        return rows, [f"面积计算不可用（ezdxf 导入失败）：{type(exc).__name__}"]
+    try:
+        with stage(budget):
+            doc = ezdxf.readfile(str(path))
+            for e in doc.modelspace():
+                if max_rows and len(rows) >= max_rows:
+                    notes.append(f"闭合多段线达上限 {max_rows}，面积已截断")
+                    break
+                try:
+                    kind = e.dxftype()
+                    if kind == "LWPOLYLINE":
+                        raw = list(e.get_points("xyseb"))
+                        pts = [(float(p[0]), float(p[1])) for p in raw]
+                        bulges = [float(p[4] or 0.0) for p in raw]
+                        closed = bool(e.closed)
+                    elif kind == "POLYLINE" and e.is_2d_polyline:
+                        pts, bulges = [], []
+                        for v in e.vertices:
+                            loc = v.dxf.location
+                            pts.append((float(loc.x), float(loc.y)))
+                            bulges.append(float(getattr(v.dxf, "bulge", 0.0) or 0.0))
+                        closed = bool(e.is_closed)
+                    else:
+                        continue
+                except Exception as exc:  # noqa: BLE001 - 单条多段线坏掉不影响整图
+                    swallow("dxf_closed_areas", exc)
+                    continue
+                if not closed or len(pts) < 2:
+                    continue
+                area = polyline_area(pts, bulges, closed=True)
+                if area is None or area <= 0:
+                    continue
+                rows.append({"layer": str(e.dxf.layer or ""), "vertices": len(pts),
+                             "has_bulge": any(bulges), "area": round(area, 3)})
+    except Exception as exc:  # noqa: BLE001 - 面积是附加产物，失败要写进 notes 而不是吞掉
+        notes.append(f"面积计算失败：{type(exc).__name__} {exc}")
+    return rows, notes
+
+
 def dxf_block_geometries(path, budget, log, max_rows=None):
     """用 ezdxf 从 DXF 块定义提取几何指纹所需的线段。
 
@@ -1648,15 +1708,15 @@ def _dwg_expand_block_geometry(path, budget, log):
             layer_names = {}
             try:
                 layer_names = {int(h): str(n or "") for h, n in (raw.decode_layer_names(path) or [])}
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+                swallow("_dwg_expand_block_geometry", exc)
             all_handles = [int(r[0]) for r in lines + lwps + pols + inserts if r and isinstance(r[0], int)]
             layer_by_handle = {}
             try:
                 for ent_h, layer_h in raw.decode_object_entity_layer_handles(path, all_handles) or []:
                     layer_by_handle[int(ent_h)] = layer_names.get(int(layer_h), "")
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+                swallow("_dwg_expand_block_geometry", exc)
 
             block_by_name = {}
             for handle, name in raw.decode_block_header_names(path) or []:
@@ -2326,6 +2386,27 @@ def to_md(res, files):
     for f in files:
         o.write(f"| {f['name']} | {f['fmt']} | {f['texts']} | {f['layers']} | {f['secs']}s | {f['rss']}MB |\n")
     sheets = res["meta"].get("sheets") or []
+    # 天正判定放在正文最前面：一组「文字数/图层数」看着正常的数字，最容易被当成
+    # 「这图读全了」。先把这张图丢过什么说清楚，后面的每个数字才有解释。
+    for f in files:
+        g = f.get("tch_gate") or {}
+        if not g.get("is_tch"):
+            continue
+        o.write(f"\n## 这张图的底细：{f['name']}\n\n")
+        for line in g.get("say") or []:
+            o.write(f"- {line}\n")
+        acts = g.get("actions") or []
+        if acts:
+            o.write("\n**下一步**\n\n")
+            for i, a in enumerate(acts, 1):
+                o.write(f"{i}. {a}\n")
+        o.write(f"\n<sub>判定：{g.get('engine', '')} {g.get('ms', 0):.0f} ms，"
+                f"未转格式、未改动原图；判定口径与边界见 SKILL.md</sub>\n")
+        e = g.get("env") or {}
+        if e:
+            names = [t["name"] for t in e.get("found") or [] if t["ability"] == "t3"]
+            o.write(f"<sub>本机探测 {e.get('scanned', 0)} 个安装条目（{e.get('ms', 0):.0f} ms）："
+                    f"{'可用 ' + '、'.join(names) if names else '没有能转 T3 的'}</sub>\n")
     if len(sheets) > 1:
         o.write(f"\n**自动分图框**：识别出 {len(sheets)} 个图框（同一编号在同一图框内只计一次）\n\n")
         o.write("| 图框 | 文字数 | 坐标范围 X / Y |\n|---|---|---|\n")
@@ -2457,7 +2538,8 @@ def jsonable(res):
             "concrete": res["concrete"], "slab_thk": res["slab_thk"],
             "layers": res["layers"], "meta": res["meta"], "text_total": res["text_total"],
             "cache": res.get("cache"),
-            "keyword_rows": res["keyword_rows"][:2000], "notes": res["notes"], "files": res["files"]}
+            "keyword_rows": res["keyword_rows"][:2000], "notes": res["notes"], "files": res["files"],
+            **({"tch": res["tch"]} if res.get("tch") else {})}
 
 
 # ---------------------------------------------------------------- main
@@ -2508,6 +2590,8 @@ def main():
                          "LINE 取两端点 Z、LWPOLYLINE 取 elevation；需配合 --with-geom")
     ap.add_argument("--with-geom-layer", action="store_true",
                     help="额外保存每段几何所在的图层（DWG 需解码实体句柄，供识图定位）")
+    ap.add_argument("--with-area", action="store_true",
+                    help="统计闭合多段线面积（图纸单位²，含 bulge 圆弧），写入 detail 的 closed_areas；仅 DXF")
     ap.add_argument("--geom-radius", type=float, default=3000.0, help="几何候选关联取标注点附近多大范围，默认 3000")
     ap.add_argument("--cluster", type=float, default=0.0, help="按此网格尺寸(图纸单位,如 1500)合并邻近文字，还原平法集中标注")
     ap.add_argument("-o", "--out", default=None, help="输出前缀，写 .md/.json/.csv/.xlsx/.docx")
@@ -2523,6 +2607,16 @@ def main():
                     help="局部读取图面矩形 left,bottom,right,top（图纸单位）")
     ap.add_argument("--sheet", default=None,
                     help="局部读取缓存中的一个图框编号")
+    ap.add_argument("--with-tch", action="store_true",
+                    help="天正(TCH)图：强制做天正对象透视并恢复代理对象里的标注文字"
+                         "（默认只在图层像天正时自动做）。天正图必须以 ODA 转出的 DXF 为准，"
+                         "直读会静默丢掉所有 TCH 对象")
+    ap.add_argument("--no-tch", action="store_true",
+                    help="关闭天正对象的自动探测与代理标注恢复")
+    ap.add_argument("--tch-explode", action="store_true",
+                    help="天正图额外转一次 R12，把填充与块引用摊成基础图元（图层名中文会丢、"
+                         "体积约 2.5 倍、每图多一次 ODA 转换）。注意：它不恢复天正代理图形"
+                         "的几何——实测 ODA 转换器不绘制代理图形。批量扫图默认不开")
     ap.add_argument("--dwg-dxf-fallback", action="store_true",
                     help="DWG 块名解码为空/乱码时，自动转 DXF 后复扫一层（较稳，慢一些；CAD_DWG_DXF_FALLBACK=1 可默认开启）")
     args = ap.parse_args()
@@ -2565,8 +2659,8 @@ def main():
                 return round(rss / 1e6)
             if sys.platform.startswith("linux"):
                 return round(rss / 1024)
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+            swallow("rss_mb", exc)
         try:
             import psutil
             return round(psutil.Process().memory_info().rss / 1048576.0)
@@ -2616,6 +2710,7 @@ def main():
     sheet_base = 0
     partial = roi is not None or sheet is not None
     unsupported_versions: list[str] = []
+    tch_reports: list[dict] = []
 
     for f in files:
         import time
@@ -2639,6 +2734,20 @@ def main():
         # 新版本 DWG（AC1028+）：解析器读不了，预检放行时带了 needs_convert。
         # 直读纯属浪费，也拿不到东西，直接跳到 ODA 转换。
         needs_convert = bool(pf.get("needs_convert"))
+        # ---- 天正闸门：解析之前先花几十毫秒判定这张图的底细，并把结论摆在报告最前面。
+        # 以前要等读完、发现「图层 30 个但墙一条没有」才回头猜是天正；现在先讲清楚，
+        # 后续读到的每个数字都有了解释。DWG 走对象头（不解几何），DXF 走字节统计。
+        tch_gate = None
+        if not args.no_tch and fmt in ("DWG", "DXF"):
+            try:
+                import cad_tch as _tchgate
+                tch_gate = _tchgate.gate(f)
+                if tch_gate.get("is_tch"):
+                    for _ln in (tch_gate.get("say") or []):
+                        notes.append(f"{f.name}: [天正] {_ln}")
+            except Exception as _exc:
+                tch_gate = None
+                log(f"天正闸门跳过：{type(_exc).__name__}")
         if args.with_block_expand and fmt in ("DWG", "DXF"):
             block_limit = max(1, int(args.block_expand_max_segments or 200000))
             try:
@@ -2702,6 +2811,8 @@ def main():
 
         file_notes: list[str] = []
         fallback_dxf: Path | None = None
+        tch_probe = None
+        _tch_hit = False
         local_sheets: list[dict] = []
         gsegs: list = []
         gents: list = []
@@ -2778,13 +2889,48 @@ def main():
             # 且不报错——必须自动转 DXF 换一条读取路径，不能等用户加参数。
             # 另有一种更彻底的形态：图层表整个读空（layers=[]），只在 notes 里留一句
             # 「图层名解码失败」。这类文件 recs 不空，按旧判据永远不会换路。
+            # ---- 天正(TCH)探测：不探测的话这类图会被"读成功"地漏掉大半内容 ----
+            # ezdwg 直读不返回 ACAD_PROXY_ENTITY，图上 800 多个标高/坐标标注看着就像
+            # 不存在。判据是对象表里的 TCH_* 类（DWG）或 CLASSES 注册（DXF），
+            # 图层名只当便宜的闸门——不像天正就不做对象表透视，避免给普通图加成本。
+            tch_probe = None
+            tch_layers_hint: list[str] = []
+            if not args.no_tch and fmt in ("DWG", "DXF"):
+                try:
+                    import cad_tch as _tch
+                except Exception:
+                    _tch = None
+                if _tch is not None:
+                    try:
+                        tch_layers_hint = _tch.looks_like_tch_layers(layers)
+                    except Exception:
+                        tch_layers_hint = []
+                    if args.with_tch or tch_layers_hint or (tch_gate or {}).get("is_tch"):
+                        try:
+                            if fmt == "DWG":
+                                tch_probe = _tch.probe_dwg(Path(f))
+                            else:
+                                tch_probe = _tch.probe_dxf(Path(f), with_labels=False)
+                        except Exception as exc:
+                            tch_probe = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
+                        if tch_probe and tch_probe.get("is_tch"):
+                            _cnt = (tch_probe.get("census") if fmt == "DWG"
+                                    else {"proxy": tch_probe.get("proxy_total", 0)})
+                            _n_tch = sum(_cnt.values())
+                            notes.append(
+                                f"{f.name}: 已改走 ODA 转 DXF 取天正对象"
+                                f"（{_n_tch} 个；ezdwg 直读会整类丢弃，不报错）")
+                        elif tch_probe and (tch_probe.get("reason") or ""):
+                            notes.append(f"{f.name}: 天正探测未完成：{tch_probe.get('reason')}")
+            _tch_hit = bool(tch_probe and tch_probe.get("is_tch"))
             _layers_decode_failed = any("图层名解码失败" in str(x) for x in file_notes)
             layers_unnamed = (bool(layers) and all(
                 (not str(l).strip()) or re.match(r"^#[0-9A-Fa-f]{3,}$", str(l).strip())
                 for l in layers)) or (not layers and _layers_decode_failed)
-            if fmt == "DWG" and ((args.dwg_dxf_fallback or os.environ.get("CAD_DWG_DXF_FALLBACK") == "1"
+            if fmt == "DWG" and ((_tch_hit or args.dwg_dxf_fallback
+                                  or os.environ.get("CAD_DWG_DXF_FALLBACK") == "1"
                                   or not recs or layers_unnamed)
-                                 and (not recs or layers_unnamed
+                                 and (_tch_hit or not recs or layers_unnamed
                                       or any(k in x for x in file_notes for k in (
                                           "解码为空", "解码失败", "疑似编码乱码", "块名疑似乱码", "DWG 解析失败",
                                           "section map page not found", "section map has no entries",
@@ -2796,7 +2942,8 @@ def main():
                 from read_cad import convert_dwg_to_dxf
                 chosen = None
                 tried: list[str] = []
-                _plans = ([("oda", {"prefer_oda": True}, "ODA")] if needs_convert else
+                # 天正图必须 ODA：LibreDWG 会丢代理对象与块定义，转到手也读不到 TCH 数据
+                _plans = ([("oda", {"prefer_oda": True}, "ODA")] if (needs_convert or _tch_hit) else
                           [("libredwg", {"prefer_libredwg": layers_unnamed}, "LibreDWG"),
                            ("oda", {"prefer_oda": True}, "ODA")])
                 for _tag, _opt, _label in _plans:
@@ -2838,6 +2985,11 @@ def main():
                         else:
                             msg = (f"图层名解不出，{'；'.join(tried)}；几何已读出"
                                    f"（文字 {len(recs)}），但按图层匹配的能力不可用，结论需人工复核")
+                    elif _tch_hit:
+                        # 丢掉什么已经由闸门（gate）在解析前讲过了，这里只说这次换路
+                        # 拿到了多少——同一件事说两遍会让人以为出了两个问题。
+                        msg = (f"另转 DXF（{engine}）复扫天正对象：图层 {len(layers2)} 个 / "
+                               f"块引用 {meta.get('insert_count', 0)} / 文字 {len(recs)}")
                     else:
                         if needs_convert:
                             msg = (f"DWG 版本 AC{pf.get('version')} 解析器读不了，已用"
@@ -2877,6 +3029,70 @@ def main():
                 if _real_names:
                     notes[:] = [x for x in notes
                                 if not (x.startswith(f"{f.name}: ") and "图层名解码失败" in x)]
+            # ---- 天正代理对象：把图上标注文字取出来 ----
+            # 走到这里 DXF 已经有了（原生 DXF 或刚才 ODA 转出来的），可以直接读代理段。
+            # 读不到也不编：报告里只写实际恢复出的条数。
+            _tch_dxf = fallback_dxf if fallback_dxf is not None else (
+                Path(f) if fmt == "DXF" else None)
+            if _tch_hit and _tch_dxf is not None and not args.no_tch:
+                try:
+                    import cad_tch as _tchmod
+                    rep = _tchmod.scan_report(
+                        _tch_dxf, source=f,
+                        dwg_probe=tch_probe if fmt == "DWG" else None,
+                        explode=bool(args.tch_explode))
+                    rep["file"] = len(fstats)
+                    tch_reports.append(rep)
+                    _lay = {}
+                    for _r in rep.get("labels") or []:
+                        _k = _tchmod.LAYER_ZH.get(_r["layer"], _r["layer"])
+                        _lay[_k] = _lay.get(_k, 0) + _r["count"]
+                    _gfx = (rep.get("graphics") or {})
+                    if _gfx.get("present") == 0:
+                        if (tch_gate or {}).get("verdict") == "tch_text":
+                            # 标注型图：空缓存只影响标注，不影响几何。此时喊「要 T3」
+                            # 是把人往错的方向推（对方导了 T3，构件也不会多出来）。
+                            notes.append(
+                                f"{f.name}: 天正对象 {rep['proxy_total']} 个，代理图形全为空"
+                                "（未存显示缓存）——它们只承载标注/文字，本图几何本来就是普通线条，"
+                                "**不需要 T3**；缺的只有标注数字，本通道能捞回一部分")
+                        else:
+                            notes.append(
+                                f"{f.name}: 天正对象 {rep['proxy_total']} 个，代理图形全为空"
+                                "（未存显示缓存）——非天正软件画不出这些对象，要几何/构件只能"
+                                "让出图方「图形导出」T3，或勾「保存代理图形」后另存")
+                    if rep.get("labels"):
+                        _verdict = (tch_gate or {}).get("verdict")
+                        if _verdict == "tch_text":
+                            _tail = "；文字取自天正私有参数段(311)，可直接用于核对竖向与定位"
+                        else:
+                            _tail = ("；文字取自天正私有参数段(311)，几何与构件语义（墙厚/门窗编号/面积）"
+                                     "仍须出图方「图形导出」")
+                        if (rep.get("exploded") or {}).get("text_cjk"):
+                            _tail = (f"；几何展开后另得 {rep['exploded']['text_cjk']} 条"
+                                     "含中文文字（图层名中文仍会丢）")
+                        notes.append(
+                            f"{f.name}: 天正代理对象 {rep['proxy_total']} 个，恢复图上标注 "
+                            f"{rep['label_total']} 条（" +
+                            "、".join(f"{k}{v}" for k, v in
+                                     sorted(_lay.items(), key=lambda kv: -kv[1])[:5]) +
+                            _tail)
+                    else:
+                        notes.append(
+                            f"{f.name}: 天正代理对象 {rep['proxy_total']} 个，但一条标注文字都没"
+                            "恢复出来（代理图形段为空）；要拿图上文字须出图方「图形导出」")
+                    _ex = rep.get("exploded") or {}
+                    if _ex.get("lines"):
+                        notes.append(
+                            f"{f.name}: 已转 R12 展平：{_ex['entities']} 个基础图元，"
+                            f"其中 LINE {_ex['lines']}、SOLID {_ex['solids']}、"
+                            f"含中文文字 {_ex['text_cjk']} 条。"
+                            "这步只摊平填充与块引用，**不含**天正代理图形的几何；"
+                            "图层名中文同时丢失")
+                    elif _ex.get("error"):
+                        notes.append(f"{f.name}: R12 展平失败：{_ex['error']}")
+                except Exception as exc:
+                    notes.append(f"{f.name}: 天正代理对象读取失败 {type(exc).__name__}: {exc}")
             for r in recs:
                 r["file"] = len(fstats)
             if recs and not args.no_sheet:
@@ -3038,6 +3254,15 @@ def main():
                 cache_bytes = Path(cache_file).stat().st_size
             except OSError:
                 cache_bytes = 0
+        # 转过 DXF 后「显示缓存」就有了实测值，重算一次闸门结论，别让报告停在
+        # 「未测」——那是解析前的状态，不是最终结论。
+        if tch_gate and tch_reports and tch_reports[-1].get("graphics"):
+            try:
+                import cad_tch as _gmod
+                tch_gate = _gmod.gate(f, probe=tch_gate,
+                                      graphics=tch_reports[-1]["graphics"])
+            except Exception as exc:  # noqa: BLE001 - 记录后降级，由 swallow() 记账
+                swallow("rss_mb", exc)
         st = {"name": f.name, "path": str(f), "fmt": fmt,
               "texts": len(recs), "layers": len(layers), "secs": round(time.time() - t0, 1), "rss": rss_mb(),
               "cache": "hit" if cached is not None else "miss",
@@ -3045,6 +3270,10 @@ def main():
               "cache_write_ms": round(max(0.0, cache_write_ms), 3),
               "cache_bytes": cache_bytes,
               "cache_file": cache_file}
+        if tch_gate:
+            # 报告正文第一块要用它：不写进 fstats 的话，用户只看到「文字 3212 / 图层 107」，
+            # 以为这图读全了。
+            st["tch_gate"] = tch_gate
         fstats.append(st)
         if args.with_geom:
             st["segs"] = len(gsegs)
@@ -3104,6 +3333,24 @@ def main():
                             and any(x.startswith(fn + ": ") for fn in _rescued))]
     res["notes"] = notes
     res["files"] = fstats
+    if tch_reports:
+        # 天正内容不进主线候选（构件语义本来就没解析），单独一块给下游按需取
+        _exploded = [r for r in tch_reports if (r.get("exploded") or {}).get("lines")]
+        _note = ("天正(TCH)自定义对象：墙/门窗/柱/板/房间无构件语义，标注文字已从代理段恢复；"
+                 "算量须用出图方「图形导出」后的图")
+        if _exploded:
+            _geom = sum((r["exploded"].get("entities") or 0) for r in _exploded)
+            _note = (f"天正(TCH)自定义对象：标注文字已从代理段恢复；几何已转 R12 展开为 {_geom} 个"
+                     "真实图元（可量长度、取轮廓、算面积），但墙厚/门窗编号/房间名等构件参数仍缺；"
+                     "要按构件出量须用出图方「图形导出」后的图")
+        res["tch"] = {
+            "is_tch": True,
+            "files": tch_reports,
+            "label_total": sum(r.get("label_total") or 0 for r in tch_reports),
+            "proxy_total": sum(r.get("proxy_total") or 0 for r in tch_reports),
+            "exploded": bool(_exploded),
+            "note": _note,
+        }
     if cache_dir is not None:
         cache_files = {
             x["cache_file"]: int(x.get("cache_bytes") or 0)
@@ -3236,6 +3483,28 @@ def main():
         detail["geometry_layers"] = seg_layers_files if args.with_geom_layer else []
         detail["geometry_entities"] = gents_all if args.with_geom else []
         detail["block_geometry"] = block_geometry_entries if args.with_block_expand else []
+        if args.with_area:
+            area_rows: list[dict] = []
+            area_notes: list[str] = []
+            for _p in (args.paths or []):
+                if Path(_p).suffix.lower() != ".dxf":
+                    area_notes.append(f"{Path(_p).name}: 面积仅支持 DXF，DWG 请先转 DXF")
+                    continue
+                _rows, _notes = dxf_closed_areas(str(_p), args.budget or 60.0)
+                area_rows.extend(_rows)
+                area_notes.extend(f"{Path(_p).name}: {n}" for n in _notes)
+            detail["closed_areas"] = area_rows
+            if area_notes:
+                detail.setdefault("notes", []).extend(area_notes)
+        else:
+            detail["closed_areas"] = []
+        # 被降级跳过的地方与次数：以前这些异常被 pass 掉，出了偏差只能靠结果反推。
+        _swallowed = swallowed_report()
+        if _swallowed:
+            detail["swallowed"] = _swallowed
+            detail.setdefault("notes", []).append(
+                "本次有 " + "、".join(f"{r['where']}×{r['count']}" for r in _swallowed)
+                + " 处解析降级，详见 swallowed 字段")
         detail_path = Path(args.detail_json)
         detail_path.parent.mkdir(parents=True, exist_ok=True)
         detail_path.write_text(
