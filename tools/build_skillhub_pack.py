@@ -77,6 +77,11 @@ def wanted(rel: Path) -> bool:
     """轻量包是否收录该文件（rel 为相对技能根的路径）。"""
     if any(part in EXCLUDE_DIRS for part in rel.parts):
         return False
+    # SkillHub 白名单校验会直接 400：不允许的扩展名 / 纯点文件。
+    # .gitignore 就是被它挡回来的（「不允许的文件类型: .gitignore」），
+    # 本地 check-only 看不出来，只有真上传才暴露。
+    if rel.name in {".gitignore", ".gitattributes", ".DS_Store"}:
+        return False
     if ".bak" in rel.name or ".before" in rel.name:
         return False
     if rel.name.startswith("test_") and rel.parent.name == "scripts":
