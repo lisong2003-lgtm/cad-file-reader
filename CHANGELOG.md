@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.62.1 · 2026-12-10 · 发布包起动器与 Python 3.9 兼容修补
+
+- `scripts/cad_coords.py` 修复 Python 3.9 不支持的 PEP 701 f-string 嵌套，`/usr/bin/python3 -m py_compile` 不再语法失败。
+- SkillHub 轻量包保留 13 个下游实际调用的 shell 环境入口：`install_vendor`、`ensure_runtime`、`setup_linux`、`run_preflight`、`run_cad`、`cad_scan`、`cad_statesync`、`cad_validate`、`cad_measure`、`cad_compare`、`cad_normative`、`cad_landscape_geometry`、`convert_dwg`。
+- `tools/build_skillhub_pack.py` 新增 `--zip-out`；manifest `scripts` 改为按包内实物递归收集并逐个核验；zip 打包已改写后的 `out/`，不再打包原始源目录。
+- `SKILL.md` 压到 8 KB 目标内，核心入口与硬规则保留，长篇细节路由到 `references/on-demand.md` 与 `docs/`。
+- 当前回归：`pytest scripts/tests` 为 364 passed / 2 skipped / 1 xfailed；统一自检为 7 pass / 1 skip / 0 fail（`verified_state=PARTIAL`，缺真实图纸 manifest）。
+
+
 ## 0.62.0 · 2026-12-04 · 自检不再「没测算过」、规则真继承、面积与坐标越界落地
 
 三项收尾，都是 0.61.0 里留了口子没闭合的地方。
