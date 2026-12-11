@@ -1,0 +1,90 @@
+name: Windows CI
+
+on:
+  push:
+    paths:
+      - "scripts/**"
+      - "tools/**"
+      - "requirements.txt"
+      - ".github/workflows/windows-ci.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "tools/**"
+      - "requirements.txt"
+      - ".github/workflows/windows-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+      CAD_AUTO_SETUP: "0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check Windows launchers and lint
+        shell: pwsh
+        run: |
+          python tools/gen_windows_launchers.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/lint_cross_platform.py scripts --platform windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          python -m pytest scripts/tests -q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run self-test
+        shell: pwsh
+        run: |
+          python scripts/self_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Exercise .cmd launchers on synthetic DXF
+        shell: pwsh
+        run: |
+          $sample = Join-Path $env:RUNNER_TEMP "cad-reader-windows.dxf"
+          $doctor = Join-Path $env:RUNNER_TEMP "doctor-windows.json"
+          $reader = Join-Path $env:RUNNER_TEMP "reader-windows.json"
+          & .\scripts\generate_sample.cmd $sample
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\scripts\doctor.cmd --json-only > $doctor
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\scripts\read_cad.cmd $sample --json > $reader
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import json,pathlib,os; r=pathlib.Path(os.environ['RUNNER_TEMP'])/'reader-windows.json'; d=json.loads(r.read_text(encoding='utf-8-sig')); assert d; print('reader_json_items=', len(d) if isinstance(d,list) else len(d.keys()))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cad-file-reader-windows-report
+          path: |
+            ${{ runner.temp }}/doctor-windows.json
+            ${{ runner.temp }}/reader-windows.json
+            ${{ runner.temp }}/cad-reader-windows.dxf
+          if-no-files-found: warn
