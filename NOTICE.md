@@ -24,3 +24,18 @@ files). It is installed automatically on first run. To install manually:
 
 Both fetch the same vendored dependencies from the GitHub Release (SHA-256 verified) or
 public PyPI. Set `CAD_AUTO_SETUP=0` to disable the automatic step.
+# Third-Party Notice — tch-bridge 组件
+
+本组件基于以下 MIT 许可的开源项目改造，依照许可证要求保留版权声明：
+
+- **ACadSharp** — MIT License — Copyright (c) DomCR and ACadSharp contributors
+  https://github.com/DomCR/ACadSharp
+  改造源：capskov/ACadSharp PR#1443（contrib/tianzheng-plan-annotations）commit a7feb78
+  本地修改：TgDataEncrypt.cs（完整解密算法）、TchWall.cs（T20 字段边界）、TchText.cs（内容闸门）
+- **CSUtilities** — MIT License — Copyright (c) DomCR
+  https://github.com/DomCR/CSUtilities（commit 07a173b3）
+- **算法参考** — MiniCAD — MIT License — Copyright (c) CHMOSE023/MiniCAD contributors
+  https://github.com/CHMOSE023/MiniCAD（TchCipher.h 解密算法）
+
+转换器仅在本机运行；不联网、不携带图纸数据。本技能 (CC-BY-NC-SA-4.0) 不对上述
+MIT 组件再许可，使用受其原许可证约束。

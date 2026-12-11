@@ -2,7 +2,7 @@
 name: cad-file-reader
 slug: cad-file-reader
 displayName: CAD 图纸识图与证据提取
-version: 0.62.2
+version: 0.63.0
 license: CC-BY-NC-SA-4.0
 author: lis
 i18n: true
@@ -46,6 +46,7 @@ DWG 直读失败时先预检、再按需转换；不要覆盖原图。完整安�
 | 查看整张图概况 | `run_cad.py read_cad 图 --json` | 大图优先 `cad_scan`，不要直接展开全部实体树 |
 | 批量分流 | `run_cad.py cad_triage 目录 --out 体检` | 判可直读、天正空壳、显示缓存、坏图 |
 | 天正图判定 | `run_cad.py cad_tch 图 --gate` | 先判是否要 T3；完整结论去掉 `--gate` |
+| 天正转标准DXF | `run_cad.py tch_to_dxf 图 -o 输出.tch.dxf` | T20 墙/门窗/文本转标准图元；首次需 `--install` 下载组件 |
 | 批量识图台账 | `run_cad.py cad_batch 目录 -o 台账 --recursive` | 单图失败不影响整批 |
 | 契约封装/复用 | `run_cad.py cad_statesync wrap/push/pull ...` | 统一 `cad-contract/v1` |
 | 几何/专业候选 | `run_cad.py cad_structural_geometry` 等 | 先有 scan/detail，再按专业薄层提取 |
@@ -98,6 +99,7 @@ DWG 直读失败时先预检、再按需转换；不要覆盖原图。完整安�
 - 批量台账：`docs/batch-workbook.md`
 - PDF：`docs/pdf-pipeline.md`
 - 转换与规范辅助：`docs/conversion-and-normative.md`
+- 天正转换桥：`docs/conversion-and-normative.md` 天正节（能力边界、安装、已知限制）
 - bus 联动：`docs/bus-integration.md`
 - qto-project/v1：`docs/qto-linkage.md`
 - 能力边界：`CAPABILITIES.md`

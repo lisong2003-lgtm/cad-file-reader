@@ -1,4 +1,12 @@
 # Changelog
+## 0.63.0 · 天正转换桥（tch-bridge）
+
+- 新增 `tch_to_dxf`：天正原生 DWG → 标准 DXF 本地转换（T20 解密修复版 ACadSharp），墙基线/左右宽、门窗宽/用途、文本内容可解；未解析对象不出图元（宁缺毋错）。
+- 组件按平台发布于 GitHub Releases（tag 固定 + SHA256 清单 + 镜像回退）；SkillHub 轻量包只含文本件，首次遇到天正图时 `--install` 按需下载。
+- 不装 CAD 软件、不登录、不联网传图；普通 DWG/DXF 不经此入口，未安装时技能其余功能不受影响。
+- 已知限制见 `docs/conversion-and-normative.md` 天正节：墙高/门窗高厚/文本高度字段未全部标定，尺寸标注 TCH_DIMENSION2 未解。
+- 第三方组件：ACadSharp/CSUtilities/MiniCAD（均 MIT），见 NOTICE.md。
+
 
 ## 0.62.2 · 2026-12-11 · Windows CI 与脱敏路径修复
 

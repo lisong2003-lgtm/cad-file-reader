@@ -83,6 +83,10 @@ SH_REF_RE = re.compile(r"(?:bash\s+)?scripts/([A-Za-z0-9_]+)\.sh")
 
 def wanted(rel: Path) -> bool:
     """轻量包是否收录该文件（rel 为相对技能根的路径）。"""
+    # tch_to_dxf.py --install 依赖这份文本清单（tag+SHA256+镜像链）；
+    # 它是纯文本 JSON，不违反 vendor 排除的初衷（那是挡二进制体积的）。
+    if rel.as_posix() == "vendor/tch-bridge/MANIFEST.json":
+        return True
     if any(part in EXCLUDE_DIRS for part in rel.parts):
         return False
     # SkillHub 白名单校验会直接 400：不允许的扩展名 / 纯点文件。
