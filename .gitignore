@@ -5,3 +5,7 @@ cad-self-test-report.json
 cad-self-test-report.md
 .patch-backup-*/
 .DS_Store
+vendor/tch-bridge/osx-arm64/
+vendor/tch-bridge/osx-x64/
+vendor/tch-bridge/win-x64/
+vendor/tch-bridge/linux-x64/

@@ -1,0 +1,52 @@
+{
+  "component": "tch-bridge",
+  "description": "天正 DWG → 标准 DXF 本地转换器（ACadSharp T20 解析分支改造版）",
+  "repo": "lisong2003-lgtm/cad-file-reader",
+  "tag": "tch-bridge-v0.1.0",
+  "source": {
+    "upstream": "DomCR/ACadSharp",
+    "pr": "capskov/ACadSharp#1443 (contrib/tianzheng-plan-annotations)",
+    "commit": "a7feb784b5fe955529f1d9d8cf6480bd45054576",
+    "csutilities_commit": "07a173b3f40aeb4164cf86e81976ada7f49e5a9b",
+    "local_changes": [
+      "TgDataEncrypt.cs 换用 MiniCAD 完整解密算法",
+      "TchWall.cs 字段边界修复（宽×2 在流首，墙高区间扫描）",
+      "TchText.cs isContent 乱码闸门（CJK 扩展A区 + 单字符占比）",
+      "tch-bridge 闸门：NaN/Infinity 显式拒绝、坐标 ±10km、墙厚 40–1200mm、墙长 50–60000mm"
+    ]
+  },
+  "licenses": {
+    "ACadSharp": "MIT (c) DomCR/ACadSharp contributors",
+    "algorithm-reference": "MIT (c) CHMOSE023/MiniCAD contributors"
+  },
+  "files": {
+    "osx-arm64": {
+      "url": "https://github.com/lisong2003-lgtm/cad-file-reader/releases/download/tch-bridge-v0.1.0/tch-bridge-v0.1.0-osx-arm64.tar.gz",
+      "mirrors": [
+        "https://mirror.ghproxy.com/https://github.com/lisong2003-lgtm/cad-file-reader/releases/download/tch-bridge-v0.1.0/tch-bridge-v0.1.0-osx-arm64.tar.gz"
+      ],
+      "sha256": "83dd40d2e0979519fba95e4a862bdb23a76528ee933014fa5417bf5c0d787c98"
+    },
+    "osx-x64": {
+      "url": "https://github.com/lisong2003-lgtm/cad-file-reader/releases/download/tch-bridge-v0.1.0/tch-bridge-v0.1.0-osx-x64.tar.gz",
+      "mirrors": [
+        "https://mirror.ghproxy.com/https://github.com/lisong2003-lgtm/cad-file-reader/releases/download/tch-bridge-v0.1.0/tch-bridge-v0.1.0-osx-x64.tar.gz"
+      ],
+      "sha256": "6a81764082c2451211a9c8b4721480bcfcd835f7876147ac8dc8a4a037a34353"
+    },
+    "win-x64": {
+      "url": "https://github.com/lisong2003-lgtm/cad-file-reader/releases/download/tch-bridge-v0.1.0/tch-bridge-v0.1.0-win-x64.tar.gz",
+      "mirrors": [
+        "https://mirror.ghproxy.com/https://github.com/lisong2003-lgtm/cad-file-reader/releases/download/tch-bridge-v0.1.0/tch-bridge-v0.1.0-win-x64.tar.gz"
+      ],
+      "sha256": "d660bb5778b082152400a5f8b90d23c91eaf02461470fd0b113d183de9200b97"
+    },
+    "linux-x64": {
+      "url": "https://github.com/lisong2003-lgtm/cad-file-reader/releases/download/tch-bridge-v0.1.0/tch-bridge-v0.1.0-linux-x64.tar.gz",
+      "mirrors": [
+        "https://mirror.ghproxy.com/https://github.com/lisong2003-lgtm/cad-file-reader/releases/download/tch-bridge-v0.1.0/tch-bridge-v0.1.0-linux-x64.tar.gz"
+      ],
+      "sha256": "99e6200190b41f940620631c78e74e535964969b99ae060ce5cca8a8567e7c76"
+    }
+  }
+}
